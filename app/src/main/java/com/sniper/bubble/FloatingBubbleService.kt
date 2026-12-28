@@ -57,14 +57,14 @@ class FloatingBubbleService : Service() {
     }
 
     private fun startAsForeground() {
-        val chId = "sniper_ultra_v4_ch"
+        val chId = "sniper_ultra_v5_ch"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
-            NotificationChannel(chId, "Sniper Ultra v4", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(chId, "Sniper Ultra v5", NotificationManager.IMPORTANCE_LOW)
         )
         val notif = Notification.Builder(this, chId)
-            .setContentTitle("Sniper Ultra v4.0 Active")
-            .setContentText("Target: ${CapturedStore.selectedAppName.ifBlank { "Selected App" }} | MITM + Key Vault ON")
+            .setContentTitle("Sniper Ultra v5.0 Active")
+            .setContentText("Target: ${CapturedStore.selectedAppName.ifBlank { "Selected App" }} | Dual SOCKS5+HTTP Engine")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .build()
 
@@ -151,20 +151,20 @@ class FloatingBubbleService : Service() {
         }
 
         root.addView(TextView(this).apply {
-            text = "⚡ Sniper Ultra v4.0 — ${CapturedStore.selectedAppName.ifBlank { "Vault" }}"
+            text = "⚡ Sniper Ultra v5.0 — ${CapturedStore.selectedAppName.ifBlank { "Vault" }}"
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 15f
         })
 
         statusText = TextView(this).apply {
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor("#FDE047"))
             textSize = 11f
             setPadding(0, 6, 0, 10)
         }
         root.addView(statusText)
 
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 360)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 350)
         }
         listText = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -173,7 +173,6 @@ class FloatingBubbleService : Service() {
         scroll.addView(listText)
         root.addView(scroll)
 
-        // 1. Tele Sync (Videos + PDFs + AES Keys + Signer Blueprint + Locked Candidates)
         val syncBtn = Button(this).apply {
             text = "🚀 Tele Sync All (Vault + Keys + Signer)"
             setBackgroundColor(Color.parseColor("#16A34A"))
@@ -198,7 +197,6 @@ class FloatingBubbleService : Service() {
         }
         root.addView(syncBtn)
 
-        // 2. Row: Ghost Crawler + Server-Side Assault
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         val crawlBtn = Button(this).apply {
@@ -242,7 +240,6 @@ class FloatingBubbleService : Service() {
         row1.addView(assaultBtn)
         root.addView(row1)
 
-        // 3. Row: Bypass Toggle + Sync Token + Stop Rec / Hide
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         val bypassBtn = Button(this).apply {
@@ -317,17 +314,18 @@ class FloatingBubbleService : Service() {
         val pdfs = CapturedStore.items.count { it.kind == "pdf" }
         val keys = CapturedStore.aesKeys.size
         val locked = CapturedStore.lockedCandidates.size
-        val hasSigner = if (CapturedStore.signerBlueprint != null) "YES" else "NO"
-        val recTag = if (CapturedStore.recorderActive) " | 🔴REC" else ""
+        val pinnedCount = CapturedStore.pinnedBypassHosts.size
+        val modeTag = if (CapturedStore.vpnActive) "TUN-VPN" else "ZERO-VPN"
+        val pinNote = if (pinnedCount > 0) "\n⚠️ SSL Pinning detected ($pinnedCount: ${CapturedStore.lastPinnedHost}) -> App ko 'Cloud Auto-Patch' karein!" else ""
 
         bubbleView.text = if (CapturedStore.recorderActive) "🔴\n${CapturedStore.items.size}" else "🎯\n${CapturedStore.items.size}"
-        statusText?.text = "VPN:${if (CapturedStore.vpnActive) "ON" else "OFF"} | Vid:$vids PDF:$pdfs | Keys:$keys | Signer:$hasSigner | Locked:$locked$recTag"
+        statusText?.text = "Mode:$modeTag | Vid:$vids PDF:$pdfs | Keys:$keys | Locked:$locked$pinNote"
 
         val grouped = CapturedStore.items.takeLast(14).groupBy { it.folder }
         val preview = grouped.entries.joinToString("\n\n") { (folder, list) ->
             "📁 $folder (${list.size})\n" + list.joinToString("\n") { "  • [${it.kind.uppercase()}] ${it.title}" }
         }
-        listText?.text = preview.ifBlank { "Coaching app mein batch/lecture open karein — videos, AES keys & Signer auto-capture honge." }
+        listText?.text = preview.ifBlank { "Coaching app mein batch/lecture kholein — app ka internet 100% smooth chalega." }
     }
 
     override fun onDestroy() {

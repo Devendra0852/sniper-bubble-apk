@@ -15,8 +15,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) {
-    @Volatile
-    private var running = false
+    @Volatile private var running = false
     private var serverSocket: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool()
     private val certManager = MitmCertManager.getInstance(ctx)
@@ -26,8 +25,14 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
     private val apiHint = Regex("/(api|v1|v2|v3)/.*(course|batch|content|video|lecture|class|chapter|subject|topic)", RegexOption.IGNORE_CASE)
     private val urlInBody = Regex("https?://[^\\s\"'<>\\\\)\\]}]+", RegexOption.IGNORE_CASE)
     private val nearTitleRe = Regex("\"(?:title|name|lecture_title|video_title|lesson_title|contentName)\"\\s*:\\s*\"([^\"]{2,90})\"", RegexOption.IGNORE_CASE)
+    private val folderHintRe = Regex("\"(?:folderName|chapterName|chapter_name|subjectName|batchName|courseName|topicName)\"\\s*:\\s*\"([^\"]{2,60})\"", RegexOption.IGNORE_CASE)
+    private val thumbRe = Regex("\"(?:thumbnailUrl|thumbnail|thumb_url|poster)\"\\s*:\\s*\"(https?://[^\"]+)\"", RegexOption.IGNORE_CASE)
+    private val idRe = Regex("\"(?:id|contentId|videoId|_id)\"\\s*:\\s*\"?([A-Za-z0-9_-]{3,40})\"?", RegexOption.IGNORE_CASE)
 
-    // In domains ko MITM nahi karenge taaki Telegram push & Google services na tootein
+    // Client-side JSON lock bypass patterns (v3.6 style)
+    private val lockTrueRe = Regex("\"(isLocked|locked|isPaywalled|requiresPayment|isRestricted|isBlocked)\"\\s*:\\s*true", RegexOption.IGNORE_CASE)
+    private val unlockFalseRe = Regex("\"(isPaid|paid|isEnrolled|hasAccess|isUnlocked|canWatch|canPlay|isFree|isPurchased|isSubscribed)\"\\s*:\\s*false", RegexOption.IGNORE_CASE)
+
     private val bypassHosts = listOf(
         "telegram.org", "t.me", "googleapis.com", "google.com", "gstatic.com",
         "firebase", "crashlytics", "whatsapp.net", "paytm", "phonepe", "npci", "bank"
@@ -36,6 +41,8 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
     fun start() {
         if (running) return
         running = true
+        CapturedStore.proxyActive = true
+        CapturedStore.onUpdate?.invoke()
         pool.execute {
             try {
                 serverSocket = ServerSocket(port)
@@ -50,7 +57,9 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
 
     fun stop() {
         running = false
+        CapturedStore.proxyActive = false
         try { serverSocket?.close() } catch (_: Exception) {}
+        CapturedStore.onUpdate?.invoke()
     }
 
     private fun shouldBypass(host: String): Boolean {
@@ -89,7 +98,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                     return
                 }
 
-                // REAL HTTPS MITM DECRYPTION
                 out.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
                 out.flush()
 
@@ -127,7 +135,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 } catch (_: Exception) {
                 }
             } else {
-                // Plain HTTP request
                 val uri = try { URI(target) } catch (_: Exception) { return }
                 val host = uri.host ?: return
                 val destPort = if (uri.port > 0) uri.port else 80
@@ -188,7 +195,7 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 reqHdrs[k] = v
 
                 when (kl) {
-                    "accept-encoding" -> continue // Force plain uncompressed JSON!
+                    "accept-encoding" -> continue
                     "proxy-connection" -> continue
                     "content-length" -> reqContentLen = v.toLongOrNull() ?: 0L
                     "transfer-encoding" -> if (v.contains("chunked", true)) reqChunked = true
@@ -214,7 +221,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
             }
             rOut.flush()
 
-            // Read upstream response headers
             val respHdrBytes = readHeaderBlock(rIn) ?: break
             val respText = String(respHdrBytes, Charsets.ISO_8859_1)
             val respLines = respText.split("\r\n")
@@ -239,39 +245,142 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 }
             }
 
-            cOut.write(respHdrBytes)
-            cOut.flush()
-
             val noBody = (method == "HEAD" || statusCode in 100..199 || statusCode == 204 || statusCode == 304)
-            val shouldScanBody = !noBody &&
-                (respContentType.contains("json") || respContentType.contains("text") || respContentType.contains("mpegurl")) &&
-                (respContentLen <= 1_500_000L)
+            val isJsonResp = !noBody && respContentType.contains("json") && respContentLen <= 1_500_000L
 
-            val capturedBody = if (shouldScanBody) ByteArrayOutputStream() else null
+            if (isJsonResp && CapturedStore.clientLockBypassEnabled) {
+                // Buffer JSON cleanly -> scan -> live lock-flag patch -> rewrite exact Content-Length
+                val rawBody = readFullResponseBody(rIn, respChunked, respContentLen)
+                if (respContentLen < 0 && !respChunked) serverWantsClose = true
 
-            if (!noBody) {
-                when {
-                    respChunked -> relayChunked(rIn, cOut, capturedBody)
-                    respContentLen >= 0 -> relayFixed(rIn, cOut, respContentLen, capturedBody)
-                    else -> {
-                        relayToEof(rIn, cOut, capturedBody)
-                        serverWantsClose = true
-                    }
+                val jsonStr = String(rawBody, Charsets.UTF_8)
+                pool.execute { scanResponseBodyForMedia(jsonStr, reqHdrs) }
+
+                val (patchedStr, patchedHits) = applyClientLockBypass(jsonStr)
+                val outBytes = if (patchedHits > 0) {
+                    CapturedStore.locksPatchedCount += patchedHits
+                    CapturedStore.onUpdate?.invoke()
+                    patchedStr.toByteArray(Charsets.UTF_8)
+                } else {
+                    rawBody
                 }
-                cOut.flush()
-            }
 
-            if (capturedBody != null && capturedBody.size() > 20) {
-                val rawJson = capturedBody.toString("UTF-8")
-                pool.execute { scanResponseBodyForMedia(rawJson, reqHdrs) }
+                val rebuiltHdr = rebuildHeadersWithLength(respLines, outBytes.size)
+                cOut.write(rebuiltHdr)
+                cOut.write(outBytes)
+                cOut.flush()
+            } else {
+                cOut.write(respHdrBytes)
+                cOut.flush()
+
+                val shouldScanBody = !noBody &&
+                    (respContentType.contains("json") || respContentType.contains("text") || respContentType.contains("mpegurl")) &&
+                    (respContentLen <= 1_500_000L)
+
+                val capturedBody = if (shouldScanBody) ByteArrayOutputStream() else null
+
+                if (!noBody) {
+                    when {
+                        respChunked -> relayChunked(rIn, cOut, capturedBody)
+                        respContentLen >= 0 -> relayFixed(rIn, cOut, respContentLen, capturedBody)
+                        else -> {
+                            relayToEof(rIn, cOut, capturedBody)
+                            serverWantsClose = true
+                        }
+                    }
+                    cOut.flush()
+                }
+
+                if (capturedBody != null && capturedBody.size() > 20) {
+                    val rawJson = capturedBody.toString("UTF-8")
+                    pool.execute { scanResponseBodyForMedia(rawJson, reqHdrs) }
+                }
             }
 
             if (clientWantsClose || serverWantsClose) break
         }
     }
 
+    private fun applyClientLockBypass(json: String): Pair<String, Int> {
+        var hits = 0
+        var out = lockTrueRe.replace(json) { m ->
+            hits++
+            "\"${m.groupValues[1]}\":false"
+        }
+        out = unlockFalseRe.replace(out) { m ->
+            hits++
+            "\"${m.groupValues[1]}\":true"
+        }
+        return out to hits
+    }
+
+    private fun rebuildHeadersWithLength(respLines: List<String>, newLen: Int): ByteArray {
+        val sb = StringBuilder()
+        sb.append(respLines[0]).append("\r\n")
+        for (i in 1 until respLines.size) {
+            val ln = respLines[i]
+            if (ln.isBlank()) continue
+            val kl = ln.substringBefore(':').trim().lowercase()
+            if (kl == "content-length" || kl == "transfer-encoding") continue
+            sb.append(ln).append("\r\n")
+        }
+        sb.append("Content-Length: $newLen\r\n\r\n")
+        return sb.toString().toByteArray(Charsets.ISO_8859_1)
+    }
+
+    private fun readFullResponseBody(inp: InputStream, chunked: Boolean, contentLen: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        when {
+            chunked -> {
+                while (true) {
+                    val sizeLine = readLineCrlf(inp) ?: break
+                    val chunkSize = sizeLine.substringBefore(";").trim().toIntOrNull(16) ?: break
+                    if (chunkSize == 0) {
+                        while (true) {
+                            val trailer = readLineCrlf(inp) ?: break
+                            if (trailer.isEmpty()) break
+                        }
+                        break
+                    }
+                    readExactToStream(inp, out, chunkSize.toLong())
+                    readLineCrlf(inp)
+                }
+            }
+            contentLen >= 0 -> readExactToStream(inp, out, contentLen)
+            else -> {
+                val buf = ByteArray(16384)
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun readExactToStream(inp: InputStream, out: ByteArrayOutputStream, length: Long) {
+        var rem = length
+        val buf = ByteArray(16384)
+        while (rem > 0) {
+            val n = inp.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
+            if (n <= 0) break
+            out.write(buf, 0, n)
+            rem -= n
+        }
+    }
+
     private fun scanResponseBodyForMedia(body: String, hdrMap: Map<String, String>) {
         val clean = body.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/")
+
+        // Folder / Batch name auto-detect
+        val folderMatch = folderHintRe.find(clean)?.groupValues?.getOrNull(1)?.trim()
+        if (!folderMatch.isNullOrBlank()) {
+            CapturedStore.currentFolderHint = folderMatch
+        }
+        val activeFolder = folderMatch ?: CapturedStore.currentFolderHint
+
+        // 1. Direct media URLs
         for (m in urlInBody.findAll(clean)) {
             val u = m.value.trimEnd('.', ',', ';', '"', '\'')
             val kind = when {
@@ -279,15 +388,29 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 pdfExt.containsMatchIn(u) -> "pdf"
                 else -> continue
             }
-            val start = maxOf(0, m.range.first - 240)
-            val end = minOf(clean.length, m.range.last + 240)
+            val start = maxOf(0, m.range.first - 260)
+            val end = minOf(clean.length, m.range.last + 260)
             val snippet = clean.substring(start, end)
             val title = nearTitleRe.find(snippet)?.groupValues?.getOrNull(1)?.trim() ?: guessTitle(u)
-            val added = CapturedStore.addItem(title, u, kind, hdrMap)
+            val itemId = idRe.find(snippet)?.groupValues?.getOrNull(1)?.trim() ?: ""
+            val added = CapturedStore.addItem(title, u, kind, hdrMap, folder = activeFolder, itemId = itemId)
             if (added && CapturedStore.autoPushEnabled) {
                 val latest = CapturedStore.items.lastOrNull() ?: continue
                 val job = TelegramPusher.buildJobJson(ctx, listOf(latest))
                 TelegramPusher.pushJobToControlChannel(ctx, job)
+            }
+        }
+
+        // 2. Locked video thumbnails collect for Shadow Probe (v3.6 style)
+        for (tm in thumbRe.findAll(clean)) {
+            val thumbUrl = tm.groupValues.getOrNull(1)?.trim() ?: continue
+            val start = maxOf(0, tm.range.first - 260)
+            val end = minOf(clean.length, tm.range.last + 260)
+            val snippet = clean.substring(start, end)
+            if (!videoExt.containsMatchIn(snippet)) {
+                val title = nearTitleRe.find(snippet)?.groupValues?.getOrNull(1)?.trim() ?: "Locked Lecture"
+                val itemId = idRe.find(snippet)?.groupValues?.getOrNull(1)?.trim() ?: ""
+                CapturedStore.addLockedCandidate(activeFolder, title, thumbUrl, itemId)
             }
         }
     }

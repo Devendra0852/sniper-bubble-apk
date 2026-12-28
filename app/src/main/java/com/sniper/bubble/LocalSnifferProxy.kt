@@ -18,6 +18,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
@@ -43,7 +44,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
     private val lockTrueRe = Regex("\"(isLocked|locked|isPaywalled|requiresPayment|isRestricted|isBlocked)\"\\s*:\\s*true", RegexOption.IGNORE_CASE)
     private val unlockFalseRe = Regex("\"(isPaid|paid|isEnrolled|hasAccess|isUnlocked|canWatch|canPlay|isFree|isPurchased|isSubscribed)\"\\s*:\\s*false", RegexOption.IGNORE_CASE)
 
-    // System/Payment/Analytics domains ko kabhi MITM nahi karenge — app kabhi hang ya block nahi hoga
     private val bypassHosts = listOf(
         "telegram.org", "t.me", "googleapis.com", "google.com", "gstatic.com", "googleusercontent.com",
         "firebase", "crashlytics", "app-measurement", "doubleclick", "googlesyndication",
@@ -112,7 +112,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
         val methods = ByteArray(nMethods)
         dis.readFully(methods)
 
-        // Reply: No Authentication Required
         out.write(byteArrayOf(0x05, 0x00))
         out.flush()
 
@@ -166,7 +165,7 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
         )
         ctrlOut.flush()
 
-        @Volatile var alive = true
+        val alive = AtomicBoolean(true)
         val watchThread = Thread {
             try {
                 while (ctrlIn.read() != -1) {
@@ -174,7 +173,7 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 }
             } catch (_: Exception) {
             } finally {
-                alive = false
+                alive.set(false)
                 try { relay.close() } catch (_: Exception) {}
             }
         }
@@ -183,12 +182,12 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
 
         val pktBuf = ByteArray(65535)
         try {
-            while (alive && running && !ctrlSocket.isClosed) {
+            while (alive.get() && running && !ctrlSocket.isClosed) {
                 val inPkt = DatagramPacket(pktBuf, pktBuf.size)
                 relay.receive(inPkt)
                 val len = inPkt.length
                 if (len < 10) continue
-                if (pktBuf[2].toInt() != 0) continue // drop fragmented SOCKS5 UDP
+                if (pktBuf[2].toInt() != 0) continue
 
                 val atyp = pktBuf[3].toInt() and 0xFF
                 var offset = 4
@@ -218,7 +217,7 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 val destPort = ((pktBuf[offset].toInt() and 0xFF) shl 8) or (pktBuf[offset + 1].toInt() and 0xFF)
                 offset += 2
 
-                // Drop UDP 443 (QUIC/HTTP3) cleanly -> forces apps onto TCP HTTPS 443 for MITM capture!
+                // Drop UDP 443 (QUIC/HTTP3) -> forces apps onto TCP HTTPS 443 for clean capture
                 if (destPort == 443) continue
 
                 val payload = pktBuf.copyOfRange(offset, len)
@@ -256,7 +255,7 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
             }
         } catch (_: Exception) {
         } finally {
-            alive = false
+            alive.set(false)
             try { relay.close() } catch (_: Exception) {}
         }
     }
@@ -268,7 +267,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
         dstHost: String,
         dstPort: Int
     ) {
-        // Immediately acknowledge CONNECT so app sends ClientHello / HTTP request
         out.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
         out.flush()
 
@@ -292,7 +290,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 return
             }
 
-            // Transparent TLS MITM using 100%-compatible local loopback kernel socket bridge
             runTransparentTlsMitm(targetHost, dstHost, dstPort, firstChunk, inp, out)
             return
         }
@@ -313,7 +310,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 }
             } catch (_: Exception) {}
         } else {
-            // Raw TCP (MQTT, RTMP, custom sockets) -> direct passthrough, zero block!
             rawPassthroughWithPrefix(dstHost, dstPort, firstChunk, inp, out)
         }
     }
@@ -369,7 +365,6 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                     startHandshake()
                 }
             } catch (_: Exception) {
-                // SSL PINNING DETECTED -> Auto-learn bypass so app NEVER loses internet on retry!
                 CapturedStore.markPinnedHost(sniHost)
                 return
             }
@@ -424,11 +419,11 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
     private fun extractTlsSni(data: ByteArray): String? {
         try {
             if (data.size < 45) return null
-            if (data[0] != 0x16.toByte()) return null // Handshake record
+            if (data[0] != 0x16.toByte()) return null
             var pos = 5
-            if (data[pos] != 0x01.toByte()) return null // ClientHello
-            pos += 4 // handshake header
-            pos += 2 + 32 // version + random
+            if (data[pos] != 0x01.toByte()) return null
+            pos += 4
+            pos += 2 + 32
             if (pos >= data.size) return null
             val sessLen = data[pos].toInt() and 0xFF
             pos += 1 + sessLen
@@ -447,7 +442,7 @@ class LocalSnifferProxy(private val ctx: Context, private val port: Int = 8899) 
                 val extLen = ((data[pos + 2].toInt() and 0xFF) shl 8) or (data[pos + 3].toInt() and 0xFF)
                 pos += 4
                 if (pos + extLen > end) break
-                if (extType == 0 && extLen >= 5) { // server_name extension
+                if (extType == 0 && extLen >= 5) {
                     val nameType = data[pos + 2].toInt() and 0xFF
                     val nameLen = ((data[pos + 3].toInt() and 0xFF) shl 8) or (data[pos + 4].toInt() and 0xFF)
                     if (nameType == 0 && pos + 5 + nameLen <= end) {

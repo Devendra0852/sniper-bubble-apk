@@ -57,14 +57,14 @@ class FloatingBubbleService : Service() {
     }
 
     private fun startAsForeground() {
-        val chId = "sniper_ultra_ch"
+        val chId = "sniper_ultra_v4_ch"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
-            NotificationChannel(chId, "Sniper Ultra Active", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(chId, "Sniper Ultra v4", NotificationManager.IMPORTANCE_LOW)
         )
         val notif = Notification.Builder(this, chId)
-            .setContentTitle("Sniper Ultra v3 Active")
-            .setContentText("Target: ${CapturedStore.selectedAppName.ifBlank { "Selected App" }} | Proxy + VPN ON")
+            .setContentTitle("Sniper Ultra v4.0 Active")
+            .setContentText("Target: ${CapturedStore.selectedAppName.ifBlank { "Selected App" }} | MITM + Key Vault ON")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .build()
 
@@ -92,15 +92,14 @@ class FloatingBubbleService : Service() {
         }
 
         bubbleParams = WindowManager.LayoutParams(
-            155,
-            155,
+            155, 155,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 20
-            y = 340
+            y = 330
         }
 
         var initX = 0
@@ -135,7 +134,6 @@ class FloatingBubbleService : Service() {
                 else -> false
             }
         }
-
         wm.addView(bubbleView, bubbleParams)
     }
 
@@ -148,26 +146,25 @@ class FloatingBubbleService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F20B1120"))
-            setPadding(28, 28, 28, 28)
+            setBackgroundColor(Color.parseColor("#F50B1120"))
+            setPadding(26, 26, 26, 26)
         }
 
-        val header = TextView(this).apply {
-            text = "🎯 Sniper Ultra v3 — ${CapturedStore.selectedAppName.ifBlank { "Live Vault" }}"
+        root.addView(TextView(this).apply {
+            text = "⚡ Sniper Ultra v4.0 — ${CapturedStore.selectedAppName.ifBlank { "Vault" }}"
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 15f
-        }
-        root.addView(header)
+        })
 
         statusText = TextView(this).apply {
             setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 11f
-            setPadding(0, 8, 0, 10)
+            setPadding(0, 6, 0, 10)
         }
         root.addView(statusText)
 
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 400)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 360)
         }
         listText = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -176,14 +173,15 @@ class FloatingBubbleService : Service() {
         scroll.addView(listText)
         root.addView(scroll)
 
+        // 1. Tele Sync (Videos + PDFs + AES Keys + Signer Blueprint + Locked Candidates)
         val syncBtn = Button(this).apply {
-            text = "🚀 Tele Sync All to Cloud Queue"
+            text = "🚀 Tele Sync All (Vault + Keys + Signer)"
             setBackgroundColor(Color.parseColor("#16A34A"))
             setTextColor(Color.WHITE)
             setOnClickListener {
                 val snap = CapturedStore.items.toList()
-                if (snap.isEmpty()) {
-                    Toast.makeText(this@FloatingBubbleService, "Abhi koi video/PDF capture nahi hua!", Toast.LENGTH_SHORT).show()
+                if (snap.isEmpty() && CapturedStore.lockedCandidates.isEmpty()) {
+                    Toast.makeText(this@FloatingBubbleService, "Abhi koi video/API capture nahi hua!", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 statusText?.text = "Telegram Control Channel par sync ho raha hai..."
@@ -200,14 +198,19 @@ class FloatingBubbleService : Service() {
         }
         root.addView(syncBtn)
 
-        val probeBtn = Button(this).apply {
-            text = "🕵️ Shadow Probe Locked (${CapturedStore.lockedCandidates.size})"
-            setBackgroundColor(Color.parseColor("#7C3AED"))
+        // 2. Row: Ghost Crawler + Server-Side Assault
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        val crawlBtn = Button(this).apply {
+            text = "🕸️ Deep Crawl"
+            textSize = 11f
+            setBackgroundColor(Color.parseColor("#0284C7"))
             setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
-                statusText?.text = "Shadow Probe chal raha hai..."
+                statusText?.text = "Phone Ghost Crawler chal raha hai..."
                 scope.launch {
-                    val res = ShadowProbeEngine.runShadowProbe()
+                    val res = ShadowProbeEngine.runPhoneGhostCrawler()
                     withContext(Dispatchers.Main) {
                         statusText?.text = res
                         Toast.makeText(this@FloatingBubbleService, res, Toast.LENGTH_LONG).show()
@@ -216,46 +219,72 @@ class FloatingBubbleService : Service() {
                 }
             }
         }
-        root.addView(probeBtn)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val assaultBtn = Button(this).apply {
+            text = "🔥 Server Assault (${CapturedStore.lockedCandidates.size})"
+            textSize = 11f
+            setBackgroundColor(Color.parseColor("#7C3AED"))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                statusText?.text = "5-Vector Server Assault chal raha hai..."
+                scope.launch {
+                    val res = ShadowProbeEngine.runServerSideAssault()
+                    withContext(Dispatchers.Main) {
+                        statusText?.text = res
+                        Toast.makeText(this@FloatingBubbleService, res, Toast.LENGTH_LONG).show()
+                        refreshUI()
+                    }
+                }
+            }
+        }
+        row1.addView(crawlBtn)
+        row1.addView(assaultBtn)
+        root.addView(row1)
+
+        // 3. Row: Bypass Toggle + Sync Token + Stop Rec / Hide
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         val bypassBtn = Button(this).apply {
-            text = if (CapturedStore.clientLockBypassEnabled) "🔓 Bypass: ON" else "🔒 Bypass: OFF"
-            textSize = 11f
+            text = if (CapturedStore.clientLockBypassEnabled) "🔓 Bypass:ON" else "🔒 Bypass:OFF"
+            textSize = 10f
             setOnClickListener {
                 CapturedStore.clientLockBypassEnabled = !CapturedStore.clientLockBypassEnabled
-                text = if (CapturedStore.clientLockBypassEnabled) "🔓 Bypass: ON" else "🔒 Bypass: OFF"
+                text = if (CapturedStore.clientLockBypassEnabled) "🔓 Bypass:ON" else "🔒 Bypass:OFF"
             }
         }
 
         val tokenBtn = Button(this).apply {
-            text = "🔑 Sync Token"
-            textSize = 11f
+            text = "🔑 Token"
+            textSize = 10f
             setOnClickListener {
                 scope.launch {
                     val ok = TelegramPusher.pushTokenUpdate(this@FloatingBubbleService)
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            this@FloatingBubbleService,
-                            if (ok) "Fresh Token Synced!" else "Token empty/error!",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(this@FloatingBubbleService, if (ok) "Token Synced!" else "Token empty/error", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
         }
 
-        val hideBtn = Button(this).apply {
-            text = "Hide"
-            textSize = 11f
-            setOnClickListener { togglePanel() }
+        val recStopBtn = Button(this).apply {
+            text = if (CapturedStore.recorderActive) "⏹ Stop Rec" else "Hide"
+            textSize = 10f
+            setOnClickListener {
+                if (CapturedStore.recorderActive) {
+                    startService(Intent(this@FloatingBubbleService, GhostRecorderService::class.java).apply {
+                        action = GhostRecorderService.ACTION_STOP
+                    })
+                    text = "Hide"
+                } else {
+                    togglePanel()
+                }
+            }
         }
-
-        row.addView(bypassBtn)
-        row.addView(tokenBtn)
-        row.addView(hideBtn)
-        root.addView(row)
+        row2.addView(bypassBtn)
+        row2.addView(tokenBtn)
+        row2.addView(recStopBtn)
+        root.addView(row2)
 
         val stopBtn = Button(this).apply {
             text = "🛑 Stop Bubble + VPN"
@@ -276,9 +305,7 @@ class FloatingBubbleService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-        }
+        ).apply { gravity = Gravity.CENTER }
 
         panelView = root
         wm.addView(root, panelParams)
@@ -288,15 +315,19 @@ class FloatingBubbleService : Service() {
     private fun refreshUI() {
         val vids = CapturedStore.items.count { it.kind == "video" }
         val pdfs = CapturedStore.items.count { it.kind == "pdf" }
+        val keys = CapturedStore.aesKeys.size
         val locked = CapturedStore.lockedCandidates.size
-        bubbleView.text = "🎯\n${CapturedStore.items.size}"
-        statusText?.text = "VPN:${if (CapturedStore.vpnActive) "ON" else "OFF"} | Vid:$vids PDF:$pdfs | Locked:$locked | Patched:${CapturedStore.locksPatchedCount}"
+        val hasSigner = if (CapturedStore.signerBlueprint != null) "YES" else "NO"
+        val recTag = if (CapturedStore.recorderActive) " | 🔴REC" else ""
 
-        val grouped = CapturedStore.items.takeLast(15).groupBy { it.folder }
+        bubbleView.text = if (CapturedStore.recorderActive) "🔴\n${CapturedStore.items.size}" else "🎯\n${CapturedStore.items.size}"
+        statusText?.text = "VPN:${if (CapturedStore.vpnActive) "ON" else "OFF"} | Vid:$vids PDF:$pdfs | Keys:$keys | Signer:$hasSigner | Locked:$locked$recTag"
+
+        val grouped = CapturedStore.items.takeLast(14).groupBy { it.folder }
         val preview = grouped.entries.joinToString("\n\n") { (folder, list) ->
             "📁 $folder (${list.size})\n" + list.joinToString("\n") { "  • [${it.kind.uppercase()}] ${it.title}" }
         }
-        listText?.text = preview.ifBlank { "Koi item nahi — Selected coaching app mein batch/lecture kholein." }
+        listText?.text = preview.ifBlank { "Coaching app mein batch/lecture open karein — videos, AES keys & Signer auto-capture honge." }
     }
 
     override fun onDestroy() {

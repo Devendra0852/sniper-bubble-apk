@@ -24,7 +24,6 @@ class SniperVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-
         val targetPkg = intent?.getStringExtra(EXTRA_TARGET_PKG) ?: CapturedStore.selectedPkg
         startVpn(targetPkg)
         return START_STICKY
@@ -34,7 +33,7 @@ class SniperVpnService : VpnService() {
         stopVpn()
         try {
             val builder = Builder()
-                .setSession("Sniper Ultra Per-App Proxy")
+                .setSession("Sniper Ultra v4 Per-App Proxy")
                 .setMtu(1500)
                 .addAddress("10.233.233.1", 32)
                 .addRoute("0.0.0.0", 0)
@@ -60,19 +59,16 @@ class SniperVpnService : VpnService() {
                 CapturedStore.vpnActive = true
                 CapturedStore.onUpdate?.invoke()
 
-                // Non-HTTP stray packets drain loop so kernel buffer never blocks
                 val fd = tunInterface!!
                 Thread {
                     val buf = ByteArray(32767)
                     try {
                         FileInputStream(fd.fileDescriptor).use { fis ->
                             while (running) {
-                                val n = fis.read(buf)
-                                if (n < 0) break
+                                if (fis.read(buf) < 0) break
                             }
                         }
-                    } catch (_: Exception) {
-                    }
+                    } catch (_: Exception) {}
                 }.apply { isDaemon = true }.start()
             }
         } catch (_: Exception) {
@@ -82,14 +78,13 @@ class SniperVpnService : VpnService() {
     }
 
     private fun disallowCoreApps(builder: Builder) {
-        val skip = listOf(
+        listOf(
             packageName,
             "org.telegram.messenger",
             "org.telegram.messenger.web",
             "com.whatsapp",
             "com.android.vending"
-        )
-        for (p in skip) {
+        ).forEach { p ->
             try { builder.addDisallowedApplication(p) } catch (_: Exception) {}
         }
     }

@@ -18,6 +18,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Download hev-socks5-tunnel Android AAR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p app/libs
+          AAR_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest | grep -o 'https://[^"]*\.aar' | head -n 1)
+          if [ -z "$AAR_URL" ]; then
+            AAR_URL="https://github.com/heiher/hev-socks5-tunnel/releases/latest/download/hev-socks5-tunnel.aar"
+          fi
+          echo "Downloading: $AAR_URL"
+          curl -fL "$AAR_URL" -o app/libs/hev-socks5-tunnel.aar
+          ls -lh app/libs/hev-socks5-tunnel.aar
+
       - name: Accept Android SDK Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 

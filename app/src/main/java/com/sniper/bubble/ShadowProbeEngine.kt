@@ -210,8 +210,9 @@ object ShadowProbeEngine {
 
             // Vector C: Direct CDN Edge Mirror & Wildcard Token Cloner
             if (foundUrl.isBlank()) {
+                val wv = winningVector
                 for ((tag, testUrl) in cdnOpts) {
-                    if (winningVector != null && winningVector.startsWith("CDN:") && winningVector != "CDN:$tag") continue
+                    if (wv != null && wv.startsWith("CDN:") && wv != "CDN:$tag") continue
                     if (isPlayableStream(testUrl)) {
                         foundUrl = testUrl
                         winningVector = "CDN:$tag"
@@ -273,22 +274,23 @@ object ShadowProbeEngine {
                     if (!resp.isSuccessful) return@use
                     val body = (resp.body?.string() ?: "").replace("\\/", "/").replace("\\u0026", "&")
 
-                    // Extract direct video & PDF links
                     for (vm in videoUrlRe.findAll(body)) {
                         if (CapturedStore.addItem("Crawl Video #${CapturedStore.items.size + 1}", vm.value, "video", CapturedStore.latestHeaders.toMap(), folder = folderLabel)) {
-                            newFound++
+                            newFound += 1
                         }
                     }
                     for (pm in pdfUrlRe.findAll(body)) {
                         if (CapturedStore.addItem("Crawl PDF #${CapturedStore.items.size + 1}", pm.value, "pdf", CapturedStore.latestHeaders.toMap(), folder = folderLabel)) {
-                            newFound++
+                            newFound += 1
                         }
                     }
 
-                    // Parse JSON for subfolders + named videos/locked thumbs
-                    if (body.trimStart().startsWith("{") || body.trimStart().startsWith("[")) {
-                        val rootAny = if (body.trimStart().startsWith("{")) JSONObject(body) else JSONArray(body)
-                        walkJsonForCrawl(rootAny, startUrl, folderKey, folderLabel, queue, visited) { newFound++ }
+                    val trimmed = body.trimStart()
+                    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                        val rootAny: Any = if (trimmed.startsWith("{")) JSONObject(trimmed) else JSONArray(trimmed)
+                        walkJsonForCrawl(rootAny, startUrl, folderKey, folderLabel, queue, visited, 0) {
+                            newFound += 1
+                        }
                     }
                 }
             } catch (_: Exception) {}
@@ -303,8 +305,8 @@ object ShadowProbeEngine {
         folderPrefix: String,
         queue: ArrayDeque<Pair<String, String>>,
         visited: Set<String>,
-        onAdded: () -> Unit,
-        depth: Int = 0
+        depth: Int,
+        onAdded: () -> Unit
     ) {
         if (node == null || depth > 10) return
         when (node) {
@@ -340,12 +342,12 @@ object ShadowProbeEngine {
 
                 val keys = node.keys()
                 while (keys.hasNext()) {
-                    walkJsonForCrawl(node.opt(keys.next()), templateUrl, folderKey, folderPrefix, queue, visited, onAdded, depth + 1)
+                    walkJsonForCrawl(node.opt(keys.next()), templateUrl, folderKey, folderPrefix, queue, visited, depth + 1, onAdded)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
-                    walkJsonForCrawl(node.opt(i), templateUrl, folderKey, folderPrefix, queue, visited, onAdded, depth + 1)
+                    walkJsonForCrawl(node.opt(i), templateUrl, folderKey, folderPrefix, queue, visited, depth + 1, onAdded)
                 }
             }
         }

@@ -1,11 +1,10 @@
 package com.sniper.bubble
 
 import android.content.Intent
-import android.net.ProxyInfo
 import android.net.VpnService
-import android.os.Build
 import android.os.ParcelFileDescriptor
-import java.io.FileInputStream
+import hev.htproxy.TProxyService
+import java.io.File
 
 class SniperVpnService : VpnService() {
 
@@ -16,7 +15,6 @@ class SniperVpnService : VpnService() {
     }
 
     private var tunInterface: ParcelFileDescriptor? = null
-    @Volatile private var running = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -33,16 +31,15 @@ class SniperVpnService : VpnService() {
         stopVpn()
         try {
             val builder = Builder()
-                .setSession("Sniper Ultra v4 Per-App Proxy")
-                .setMtu(1500)
-                .addAddress("10.233.233.1", 32)
+                .setSession("Sniper Ultra v5 TUN")
+                .setMtu(8500)
+                .addAddress("10.233.233.1", 30)
                 .addRoute("0.0.0.0", 0)
+                .addDnsServer("8.8.8.8")
+                .addDnsServer("1.1.1.1")
+                .setMetered(false)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                builder.setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", 8899))
-                builder.setMetered(false)
-            }
-
+            // SIRF target coaching app ko TUN mein daalenge — Sniper app ke khud ke sockets 100% direct chalenge (zero loop!)
             if (targetPkg.isNotBlank() && targetPkg != packageName) {
                 try {
                     builder.addAllowedApplication(targetPkg)
@@ -54,23 +51,23 @@ class SniperVpnService : VpnService() {
             }
 
             tunInterface = builder.establish()
-            if (tunInterface != null) {
-                running = true
-                CapturedStore.vpnActive = true
-                CapturedStore.onUpdate?.invoke()
+            val fd = tunInterface?.fd ?: return
 
-                val fd = tunInterface!!
-                Thread {
-                    val buf = ByteArray(32767)
-                    try {
-                        FileInputStream(fd.fileDescriptor).use { fis ->
-                            while (running) {
-                                if (fis.read(buf) < 0) break
-                            }
-                        }
-                    } catch (_: Exception) {}
-                }.apply { isDaemon = true }.start()
-            }
+            val confFile = File(cacheDir, "tproxy.conf")
+            confFile.writeText(
+                """
+                tunnel:
+                  mtu: 8500
+                socks5:
+                  port: 8899
+                  address: 127.0.0.1
+                  udp: 'udp'
+                """.trimIndent() + "\n"
+            )
+
+            TProxyService.TProxyStartService(confFile.absolutePath, fd)
+            CapturedStore.vpnActive = true
+            CapturedStore.onUpdate?.invoke()
         } catch (_: Exception) {
             CapturedStore.vpnActive = false
             CapturedStore.onUpdate?.invoke()
@@ -90,8 +87,8 @@ class SniperVpnService : VpnService() {
     }
 
     private fun stopVpn() {
-        running = false
         CapturedStore.vpnActive = false
+        try { TProxyService.TProxyStopService() } catch (_: Exception) {}
         try { tunInterface?.close() } catch (_: Exception) {}
         tunInterface = null
         CapturedStore.onUpdate?.invoke()

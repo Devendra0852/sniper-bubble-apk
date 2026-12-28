@@ -74,16 +74,16 @@ class MainActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "⚡ Sniper Ultra v4.0 (God-Mode)"
+            text = "⚡ Sniper Ultra v5.0 (Zero-Block TUN)"
             setTextColor(Color.WHITE)
             textSize = 21f
         })
 
         root.addView(TextView(this).apply {
-            text = "Per-App VPN + AES Key Vault + Signer Blueprint + Cloud APK Factory + 5-Vector Server Assault"
+            text = "Real hev-socks5-tunnel Engine + Auto-Bypass + Zero-VPN Stealth + 4-in-1 Cloud Patcher"
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 11f
-            setPadding(0, 6, 0, 16)
+            setPadding(0, 6, 0, 14)
         })
 
         selectedAppLabel = TextView(this).apply {
@@ -101,13 +101,23 @@ class MainActivity : Activity() {
             setOnClickListener { openAppPickerDialog() }
         })
 
+        // MODE A: REAL TUN VPN (Mobile Data / Jio 5G - Zero Blackhole)
         root.addView(Button(this).apply {
-            text = "🚀 2. LAUNCH APP & START SNIPER (1-Tap)"
+            text = "🚀 2A. LAUNCH with Real TUN Engine (Jio 5G / All Traffic)"
             setBackgroundColor(Color.parseColor("#16A34A"))
             setTextColor(Color.WHITE)
-            textSize = 15f
-            setPadding(20, 26, 20, 26)
-            setOnClickListener { startEverythingOneTap() }
+            textSize = 14f
+            setPadding(18, 24, 18, 24)
+            setOnClickListener { startWithVpnMode() }
+        })
+
+        // MODE B: ZERO-VPN STEALTH MODE (No tun0 / No TRANSPORT_VPN)
+        root.addView(Button(this).apply {
+            text = "👻 2B. LAUNCH Zero-VPN Stealth Mode (Anti-VPN / Wi-Fi Proxy)"
+            setBackgroundColor(Color.parseColor("#0284C7"))
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setOnClickListener { startZeroVpnStealthMode() }
         })
 
         patchStatusText = TextView(this).apply {
@@ -117,9 +127,9 @@ class MainActivity : Activity() {
             setPadding(0, 6, 0, 6)
         }
 
-        // CLOUD APK FACTORY: Zero Colab manual upload!
-        val cloudPatchBtn = Button(this).apply {
-            text = "⚡ Cloud Auto-Patch App (Unpin SSL + Remove Blackscreen)"
+        // 4-IN-1 CLOUD PATCHER: SSL Pinning + VPN Protection + Proxy Protection + Blackscreen
+        root.addView(Button(this).apply {
+            text = "⚡ Cloud Auto-Patch App (Kill SSL + VPN Block + Proxy Block + Blackscreen)"
             setBackgroundColor(Color.parseColor("#EA580C"))
             setTextColor(Color.WHITE)
             setOnClickListener {
@@ -139,11 +149,9 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        }
-        root.addView(cloudPatchBtn)
+        })
         root.addView(patchStatusText)
 
-        // LAST-RESORT GHOST RECORDER
         root.addView(Button(this).apply {
             text = "🎥 Start Ghost HD Recorder (Last-Resort Backup)"
             setBackgroundColor(Color.parseColor("#9333EA"))
@@ -166,7 +174,6 @@ class MainActivity : Activity() {
             }
         })
 
-        // 1-TIME TELEGRAM & CA CONFIG
         root.addView(label("Telegram Bot Token (@BotFather)"))
         val botInput = field("123456:ABC-DEF...", savedBot)
         root.addView(botInput)
@@ -257,7 +264,7 @@ class MainActivity : Activity() {
         dlg.show()
     }
 
-    private fun startEverythingOneTap() {
+    private fun startWithVpnMode() {
         if (CapturedStore.selectedPkg.isBlank()) {
             Toast.makeText(this, "Pehle Step 1 se Coaching App select karein!", Toast.LENGTH_SHORT).show()
             openAppPickerDialog()
@@ -272,15 +279,33 @@ class MainActivity : Activity() {
         if (vpnPrep != null) {
             startActivityForResult(vpnPrep, REQ_VPN)
         } else {
-            activatePipelineAndLaunchTarget()
+            activateVpnAndLaunch()
         }
+    }
+
+    private fun startZeroVpnStealthMode() {
+        if (CapturedStore.selectedPkg.isBlank()) {
+            Toast.makeText(this, "Pehle Step 1 se Coaching App select karein!", Toast.LENGTH_SHORT).show()
+            openAppPickerDialog()
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Overlay permission Allow karein!", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        // Stop VPN completely -> Zero tun0, Zero TRANSPORT_VPN!
+        startService(Intent(this, SniperVpnService::class.java).apply { action = SniperVpnService.ACTION_STOP })
+        startForegroundService(Intent(this, FloatingBubbleService::class.java))
+        Toast.makeText(this, "Zero-VPN Mode ON! Wi-Fi Proxy 127.0.0.1:8899 laga kar use karein.", Toast.LENGTH_LONG).show()
+        launchSelectedApp()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_VPN && resultCode == RESULT_OK) {
-            activatePipelineAndLaunchTarget()
+            activateVpnAndLaunch()
         } else if (requestCode == REQ_REC && resultCode == RESULT_OK && data != null) {
             startForegroundService(Intent(this, GhostRecorderService::class.java).apply {
                 action = GhostRecorderService.ACTION_START
@@ -290,12 +315,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun activatePipelineAndLaunchTarget() {
+    private fun activateVpnAndLaunch() {
         startForegroundService(Intent(this, FloatingBubbleService::class.java))
         startService(Intent(this, SniperVpnService::class.java).apply {
             action = SniperVpnService.ACTION_START
             putExtra(SniperVpnService.EXTRA_TARGET_PKG, CapturedStore.selectedPkg)
         })
+        launchSelectedApp()
+    }
+
+    private fun launchSelectedApp() {
         val launchIntent = packageManager.getLaunchIntentForPackage(CapturedStore.selectedPkg)
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

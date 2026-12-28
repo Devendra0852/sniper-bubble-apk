@@ -15,14 +15,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : Activity() {
-
-    private val scope = CoroutineScope(Dispatchers.IO)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,17 +55,17 @@ class MainActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "🎯 Ghost Sniper Bubble v1.0"
+            text = "🎯 Sniper Bubble v2.0 (Native App MITM)"
             setTextColor(Color.WHITE)
-            textSize = 22f
+            textSize = 20f
         }
         root.addView(title)
 
         val sub = TextView(this).apply {
-            text = "Zero-Cloudflare Telegram Queue Bridge + Local Proxy (:8899) + Web Sniper"
+            text = "Android-Only Coaching Apps ke liye Real HTTPS Decryptor + Floating Bubble + Telegram Queue"
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 12f
-            setPadding(0, 6, 0, 24)
+            setPadding(0, 6, 0, 20)
         }
         root.addView(sub)
 
@@ -88,7 +82,7 @@ class MainActivity : Activity() {
         root.addView(targetInput)
 
         val saveBtn = Button(this).apply {
-            text = "💾 Save 1-Time Settings"
+            text = "💾 Step 1: Save Telegram Settings"
             setBackgroundColor(Color.parseColor("#2563EB"))
             setTextColor(Color.WHITE)
             setOnClickListener {
@@ -103,8 +97,27 @@ class MainActivity : Activity() {
         }
         root.addView(saveBtn)
 
+        val caBtn = Button(this).apply {
+            text = "🔐 Step 2 (1-Time): Export SniperCA.crt Certificate"
+            setBackgroundColor(Color.parseColor("#7C3AED"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                try {
+                    val path = MitmCertManager.getInstance(this@MainActivity).exportCaCertToDownloads()
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Saved: $path\nAb Phone Settings -> Security -> Install CA Certificate karein!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Export Error: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        root.addView(caBtn)
+
         val bubbleBtn = Button(this).apply {
-            text = "🎯 Start Floating Sniper Bubble + Proxy (:8899)"
+            text = "🎯 Step 3: Start Floating Sniper Bubble + HTTPS Proxy (:8899)"
             setBackgroundColor(Color.parseColor("#16A34A"))
             setTextColor(Color.WHITE)
             setOnClickListener {
@@ -119,74 +132,27 @@ class MainActivity : Activity() {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } else {
                     startForegroundService(Intent(this@MainActivity, FloatingBubbleService::class.java))
-                    Toast.makeText(this@MainActivity, "Sniper Bubble screen par ON ho gaya!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "HTTPS Proxy (:8899) + Bubble ON ho gaya!", Toast.LENGTH_SHORT).show()
                 }
             }
         }
         root.addView(bubbleBtn)
 
-        val webBtn = Button(this).apply {
-            text = "🌐 Open Built-in Zero-Pinning Web Sniper"
-            setBackgroundColor(Color.parseColor("#7C3AED"))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                TelegramPusher.saveConfig(
-                    this@MainActivity,
-                    botInput.text.toString(),
-                    ctrlInput.text.toString(),
-                    targetInput.text.toString()
-                )
-                startActivity(Intent(this@MainActivity, WebSniperActivity::class.java))
-            }
+        val guide = TextView(this).apply {
+            text = """
+                
+                ANDROID-ONLY APPS KE LIYE QUICK SETUP:
+                1) Step 2 se SniperCA.crt export karke Phone Settings > Security > Install CA Certificate mein install karein (sirf 1 baar).
+                2) Target coaching app ko Colab ke apk-mitm script se patch karke install karein (taaki wo SniperCA.crt trust kare).
+                3) Proxy Route ON karein:
+                   • Wi-Fi par: Wi-Fi Settings > Proxy Manual > Host: 127.0.0.1, Port: 8899
+                   • Jio 5G / Mobile Data par: Play Store se free 'Super Proxy' app mein HTTP Proxy 127.0.0.1:8899 add karke ON karein.
+                4) Step 3 se Bubble ON karein, coaching app khol kar batch/lecture open karein — Bubble mein count badhega -> tap karke 'Push All to Telegram Queue' daba dein!
+            """.trimIndent()
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 12f
         }
-        root.addView(webBtn)
-
-        root.addView(label("Quick Manual Push (Title | URL per line — seedha Telegram Queue mein bhejein)"))
-        val bulkBox = EditText(this).apply {
-            hint = "Lecture 01 | https://.../master.m3u8"
-            minLines = 4
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setBackgroundColor(Color.parseColor("#1E293B"))
-            setPadding(20, 16, 20, 16)
-        }
-        root.addView(bulkBox)
-
-        val quickPushBtn = Button(this).apply {
-            text = "⚡ Send Manual Links to Cloud Queue"
-            setBackgroundColor(Color.parseColor("#EA580C"))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                val lines = bulkBox.text.toString().lines().map { it.trim() }.filter { it.contains("http") }
-                if (lines.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "Kam se kam 1 valid URL daalein!", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val list = lines.mapIndexed { i, ln ->
-                    if ("|" in ln) {
-                        val p = ln.split("|", limit = 2)
-                        CapturedItem(p[0].trim(), p[1].trim(), if (p[1].contains(".pdf", true)) "pdf" else "video")
-                    } else {
-                        CapturedItem("Video #${i + 1}", ln, if (ln.contains(".pdf", true)) "pdf" else "video")
-                    }
-                }
-                scope.launch {
-                    val job = TelegramPusher.buildJobJson(this@MainActivity, list)
-                    val (_, msg) = TelegramPusher.pushJobToControlChannel(this@MainActivity, job)
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }
-        root.addView(quickPushBtn)
-
-        val note = TextView(this).apply {
-            text = "\nTip: Native unpinned apps se full HTTPS capture ke liye Wi-Fi Proxy 127.0.0.1:8899 (HTTP) ya Reqable + hamara Bot push use karein; Web portals ke liye Built-in Web Sniper 100% HTTPS auto-capture karta hai."
-            setTextColor(Color.parseColor("#64748B"))
-            textSize = 11f
-        }
-        root.addView(note)
+        root.addView(guide)
 
         scroll.addView(root)
         setContentView(scroll)

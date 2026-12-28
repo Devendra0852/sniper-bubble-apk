@@ -24,10 +24,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".WebSniperActivity"
-            android:exported="false" />
-
         <service
             android:name=".FloatingBubbleService"
             android:exported="false"

@@ -15,7 +15,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -58,14 +57,14 @@ class FloatingBubbleService : Service() {
     }
 
     private fun startAsForeground() {
-        val chId = "sniper_bubble_ch"
+        val chId = "sniper_ultra_ch"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
-            NotificationChannel(chId, "Sniper Bubble Service", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(chId, "Sniper Ultra Active", NotificationManager.IMPORTANCE_LOW)
         )
         val notif = Notification.Builder(this, chId)
-            .setContentTitle("Sniper Bubble Active")
-            .setContentText("Proxy 127.0.0.1:8899 | Bubble screen par active hai")
+            .setContentTitle("Sniper Ultra v3 Active")
+            .setContentText("Target: ${CapturedStore.selectedAppName.ifBlank { "Selected App" }} | Proxy + VPN ON")
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .build()
 
@@ -101,7 +100,7 @@ class FloatingBubbleService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 20
-            y = 350
+            y = 340
         }
 
         var initX = 0
@@ -149,27 +148,26 @@ class FloatingBubbleService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#EE0F172A"))
+            setBackgroundColor(Color.parseColor("#F20B1120"))
             setPadding(28, 28, 28, 28)
         }
 
         val header = TextView(this).apply {
-            text = "🎯 Ghost Sniper Queue (Proxy :8899)"
+            text = "🎯 Sniper Ultra v3 — ${CapturedStore.selectedAppName.ifBlank { "Live Vault" }}"
             setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 16f
+            textSize = 15f
         }
         root.addView(header)
 
         statusText = TextView(this).apply {
-            text = "Captured: ${CapturedStore.items.size} | Tokens: ${CapturedStore.latestHeaders.size}"
             setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 12f
-            setPadding(0, 8, 0, 12)
+            textSize = 11f
+            setPadding(0, 8, 0, 10)
         }
         root.addView(statusText)
 
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 380)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 400)
         }
         listText = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -178,19 +176,19 @@ class FloatingBubbleService : Service() {
         scroll.addView(listText)
         root.addView(scroll)
 
-        val pushBtn = Button(this).apply {
-            text = "🚀 Push All to Telegram Queue"
+        val syncBtn = Button(this).apply {
+            text = "🚀 Tele Sync All to Cloud Queue"
             setBackgroundColor(Color.parseColor("#16A34A"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                val snapshot = CapturedStore.items.toList()
-                if (snapshot.isEmpty()) {
-                    Toast.makeText(this@FloatingBubbleService, "Abhi koi video/API capture nahi hua!", Toast.LENGTH_SHORT).show()
+                val snap = CapturedStore.items.toList()
+                if (snap.isEmpty()) {
+                    Toast.makeText(this@FloatingBubbleService, "Abhi koi video/PDF capture nahi hua!", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                statusText?.text = "Telegram Control Channel par bhej rahe hain..."
+                statusText?.text = "Telegram Control Channel par sync ho raha hai..."
                 scope.launch {
-                    val job = TelegramPusher.buildJobJson(this@FloatingBubbleService, snapshot)
+                    val job = TelegramPusher.buildJobJson(this@FloatingBubbleService, snap)
                     val (ok, msg) = TelegramPusher.pushJobToControlChannel(this@FloatingBubbleService, job)
                     withContext(Dispatchers.Main) {
                         statusText?.text = msg
@@ -200,27 +198,47 @@ class FloatingBubbleService : Service() {
                 }
             }
         }
-        root.addView(pushBtn)
+        root.addView(syncBtn)
+
+        val probeBtn = Button(this).apply {
+            text = "🕵️ Shadow Probe Locked (${CapturedStore.lockedCandidates.size})"
+            setBackgroundColor(Color.parseColor("#7C3AED"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                statusText?.text = "Shadow Probe chal raha hai..."
+                scope.launch {
+                    val res = ShadowProbeEngine.runShadowProbe()
+                    withContext(Dispatchers.Main) {
+                        statusText?.text = res
+                        Toast.makeText(this@FloatingBubbleService, res, Toast.LENGTH_LONG).show()
+                        refreshUI()
+                    }
+                }
+            }
+        }
+        root.addView(probeBtn)
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
-        val autoBtn = Button(this).apply {
-            text = if (CapturedStore.autoPushEnabled) "Auto-Push: ON" else "Auto-Push: OFF"
+        val bypassBtn = Button(this).apply {
+            text = if (CapturedStore.clientLockBypassEnabled) "🔓 Bypass: ON" else "🔒 Bypass: OFF"
+            textSize = 11f
             setOnClickListener {
-                CapturedStore.autoPushEnabled = !CapturedStore.autoPushEnabled
-                text = if (CapturedStore.autoPushEnabled) "Auto-Push: ON" else "Auto-Push: OFF"
+                CapturedStore.clientLockBypassEnabled = !CapturedStore.clientLockBypassEnabled
+                text = if (CapturedStore.clientLockBypassEnabled) "🔓 Bypass: ON" else "🔒 Bypass: OFF"
             }
         }
 
         val tokenBtn = Button(this).apply {
-            text = "🔑 Push Token"
+            text = "🔑 Sync Token"
+            textSize = 11f
             setOnClickListener {
                 scope.launch {
                     val ok = TelegramPusher.pushTokenUpdate(this@FloatingBubbleService)
                     withContext(Dispatchers.Main) {
                         Toast.makeText(
                             this@FloatingBubbleService,
-                            if (ok) "Fresh Token Cloud par update ho gaya!" else "Token empty ya error!",
+                            if (ok) "Fresh Token Synced!" else "Token empty/error!",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -228,22 +246,25 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        val closeBtn = Button(this).apply {
+        val hideBtn = Button(this).apply {
             text = "Hide"
+            textSize = 11f
             setOnClickListener { togglePanel() }
         }
 
-        row.addView(autoBtn)
+        row.addView(bypassBtn)
         row.addView(tokenBtn)
-        row.addView(closeBtn)
+        row.addView(hideBtn)
         root.addView(row)
 
         val stopBtn = Button(this).apply {
-            text = "Clear List / Stop Bubble"
+            text = "🛑 Stop Bubble + VPN"
             setBackgroundColor(Color.parseColor("#DC2626"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                CapturedStore.clear()
+                startService(Intent(this@FloatingBubbleService, SniperVpnService::class.java).apply {
+                    action = SniperVpnService.ACTION_STOP
+                })
                 stopSelf()
             }
         }
@@ -265,13 +286,17 @@ class FloatingBubbleService : Service() {
     }
 
     private fun refreshUI() {
-        val count = CapturedStore.items.size
-        bubbleView.text = "🎯\n$count"
-        statusText?.text = "Captured: $count | Auth Keys: ${CapturedStore.latestHeaders.size}"
-        val preview = CapturedStore.items.takeLast(12).joinToString("\n\n") {
-            "[${it.kind.uppercase()}] ${it.title}\n${it.url.take(75)}"
+        val vids = CapturedStore.items.count { it.kind == "video" }
+        val pdfs = CapturedStore.items.count { it.kind == "pdf" }
+        val locked = CapturedStore.lockedCandidates.size
+        bubbleView.text = "🎯\n${CapturedStore.items.size}"
+        statusText?.text = "VPN:${if (CapturedStore.vpnActive) "ON" else "OFF"} | Vid:$vids PDF:$pdfs | Locked:$locked | Patched:${CapturedStore.locksPatchedCount}"
+
+        val grouped = CapturedStore.items.takeLast(15).groupBy { it.folder }
+        val preview = grouped.entries.joinToString("\n\n") { (folder, list) ->
+            "📁 $folder (${list.size})\n" + list.joinToString("\n") { "  • [${it.kind.uppercase()}] ${it.title}" }
         }
-        listText?.text = preview.ifBlank { "Koi item nahi — Coaching App ya Web Sniper mein course kholein." }
+        listText?.text = preview.ifBlank { "Koi item nahi — Selected coaching app mein batch/lecture kholein." }
     }
 
     override fun onDestroy() {

@@ -3,16 +3,14 @@ package com.sniper.bubble
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -24,14 +22,19 @@ import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.io.File
-import java.io.FileInputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : Activity() {
 
     private val REQ_VPN = 701
+    private val REQ_REC = 702
+    private val scope = CoroutineScope(Dispatchers.IO)
+
     private lateinit var selectedAppLabel: TextView
-    private lateinit var liveStatusBanner: TextView
+    private lateinit var patchStatusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,14 +54,14 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 52, 40, 60)
+            setPadding(40, 48, 40, 60)
         }
 
         fun label(txt: String) = TextView(this).apply {
             text = txt
             setTextColor(Color.parseColor("#93C5FD"))
             textSize = 13f
-            setPadding(0, 20, 0, 6)
+            setPadding(0, 18, 0, 6)
         }
 
         fun field(hintTxt: String, value: String) = EditText(this).apply {
@@ -71,65 +74,99 @@ class MainActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "🎯 Sniper Ultra v3.0 (All-in-One)"
+            text = "⚡ Sniper Ultra v4.0 (God-Mode)"
             setTextColor(Color.WHITE)
             textSize = 21f
         })
 
-        liveStatusBanner = TextView(this).apply {
-            text = "Built-in Per-App VPN + Shadow Probe + Lock Bypass + Tele Sync"
+        root.addView(TextView(this).apply {
+            text = "Per-App VPN + AES Key Vault + Signer Blueprint + Cloud APK Factory + 5-Vector Server Assault"
             setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 12f
-            setPadding(0, 6, 0, 18)
-        }
-        root.addView(liveStatusBanner)
+            textSize = 11f
+            setPadding(0, 6, 0, 16)
+        })
 
-        // === SECTION 1: TARGET APP PICKER & 1-TAP LAUNCH ===
         selectedAppLabel = TextView(this).apply {
-            text = if (savedAppName.isNotBlank()) {
-                "Selected Coaching App: $savedAppName ($savedPkg)"
-            } else {
-                "Selected Coaching App: Koi app select nahi hai"
-            }
+            text = if (savedAppName.isNotBlank()) "Target App: $savedAppName ($savedPkg)" else "Target App: Koi app select nahi hai"
             setTextColor(Color.parseColor("#FDE047"))
             textSize = 13f
-            setPadding(0, 8, 0, 12)
+            setPadding(0, 6, 0, 10)
         }
         root.addView(selectedAppLabel)
 
-        val pickAppBtn = Button(this).apply {
-            text = "📱 1. Select Coaching App (Installed Apps)"
+        root.addView(Button(this).apply {
+            text = "📱 1. Select Coaching App"
             setBackgroundColor(Color.parseColor("#334155"))
             setTextColor(Color.WHITE)
             setOnClickListener { openAppPickerDialog() }
-        }
-        root.addView(pickAppBtn)
+        })
 
-        val launchBtn = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "🚀 2. LAUNCH APP & START SNIPER (1-Tap)"
             setBackgroundColor(Color.parseColor("#16A34A"))
             setTextColor(Color.WHITE)
             textSize = 15f
-            setPadding(20, 28, 20, 28)
+            setPadding(20, 26, 20, 26)
             setOnClickListener { startEverythingOneTap() }
-        }
-        root.addView(launchBtn)
+        })
 
-        val stopAllBtn = Button(this).apply {
-            text = "🛑 Stop Sniper & VPN"
+        patchStatusText = TextView(this).apply {
+            text = ""
+            setTextColor(Color.parseColor("#86EFAC"))
+            textSize = 11f
+            setPadding(0, 6, 0, 6)
+        }
+
+        // CLOUD APK FACTORY: Zero Colab manual upload!
+        val cloudPatchBtn = Button(this).apply {
+            text = "⚡ Cloud Auto-Patch App (Unpin SSL + Remove Blackscreen)"
+            setBackgroundColor(Color.parseColor("#EA580C"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val pkg = CapturedStore.selectedPkg
+                if (pkg.isBlank()) {
+                    Toast.makeText(this@MainActivity, "Pehle Step 1 se Coaching App select karein!", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                patchStatusText.text = "APK package kar rahe hain..."
+                scope.launch {
+                    val (_, msg) = TelegramPusher.pushApkForCloudUnpin(this@MainActivity, pkg) { prog ->
+                        runOnUiThread { patchStatusText.text = prog }
+                    }
+                    withContext(Dispatchers.Main) {
+                        patchStatusText.text = msg
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        root.addView(cloudPatchBtn)
+        root.addView(patchStatusText)
+
+        // LAST-RESORT GHOST RECORDER
+        root.addView(Button(this).apply {
+            text = "🎥 Start Ghost HD Recorder (Last-Resort Backup)"
+            setBackgroundColor(Color.parseColor("#9333EA"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                startActivityForResult(mpm.createScreenCaptureIntent(), REQ_REC)
+            }
+        })
+
+        root.addView(Button(this).apply {
+            text = "🛑 Stop Sniper + VPN + Recorder"
             setBackgroundColor(Color.parseColor("#DC2626"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                startService(Intent(this@MainActivity, SniperVpnService::class.java).apply {
-                    action = SniperVpnService.ACTION_STOP
-                })
+                startService(Intent(this@MainActivity, SniperVpnService::class.java).apply { action = SniperVpnService.ACTION_STOP })
+                startService(Intent(this@MainActivity, GhostRecorderService::class.java).apply { action = GhostRecorderService.ACTION_STOP })
                 stopService(Intent(this@MainActivity, FloatingBubbleService::class.java))
-                Toast.makeText(this@MainActivity, "Sniper Proxy & VPN band ho gaya.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Sab services band ho gayi.", Toast.LENGTH_SHORT).show()
             }
-        }
-        root.addView(stopAllBtn)
+        })
 
-        // === SECTION 2: 1-TIME TELEGRAM & CA SETUP ===
+        // 1-TIME TELEGRAM & CA CONFIG
         root.addView(label("Telegram Bot Token (@BotFather)"))
         val botInput = field("123456:ABC-DEF...", savedBot)
         root.addView(botInput)
@@ -142,25 +179,19 @@ class MainActivity : Activity() {
         val targetInput = field("-1009876543210", savedTarget)
         root.addView(targetInput)
 
-        val saveBtn = Button(this).apply {
-            text = "💾 Save Telegram Sync Settings"
+        root.addView(Button(this).apply {
+            text = "💾 Save 1-Time Telegram Settings"
             setBackgroundColor(Color.parseColor("#2563EB"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                TelegramPusher.saveConfig(
-                    this@MainActivity,
-                    botInput.text.toString(),
-                    ctrlInput.text.toString(),
-                    targetInput.text.toString()
-                )
-                Toast.makeText(this@MainActivity, "Tele Sync settings save ho gayi!", Toast.LENGTH_SHORT).show()
+                TelegramPusher.saveConfig(this@MainActivity, botInput.text.toString(), ctrlInput.text.toString(), targetInput.text.toString())
+                Toast.makeText(this@MainActivity, "Settings save ho gayi!", Toast.LENGTH_SHORT).show()
             }
-        }
-        root.addView(saveBtn)
+        })
 
-        val caBtn = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "🔐 Export SniperCA.crt (Sirf 1 Baar Install)"
-            setBackgroundColor(Color.parseColor("#7C3AED"))
+            setBackgroundColor(Color.parseColor("#475569"))
             setTextColor(Color.WHITE)
             setOnClickListener {
                 try {
@@ -170,21 +201,6 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
-        }
-        root.addView(caBtn)
-
-        val exportApkBtn = Button(this).apply {
-            text = "📦 Export Selected App APK (Agar SSL Pinning Ho)"
-            setBackgroundColor(Color.parseColor("#475569"))
-            setTextColor(Color.WHITE)
-            setOnClickListener { exportSelectedAppApk() }
-        }
-        root.addView(exportApkBtn)
-
-        root.addView(TextView(this).apply {
-            text = "\nBas upar se apna Coaching App select karo aur 'LAUNCH APP & START SNIPER' dabao. Na Super Proxy chahiye na Wi-Fi proxy setting! Videos dikhte hi Bubble tap karke 'Tele Sync All' daba do."
-            setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 12f
         })
 
         scroll.addView(root)
@@ -234,7 +250,7 @@ class MainActivity : Activity() {
         listView.setOnItemClickListener { _, _, pos, _ ->
             val (name, pkg) = filtered[pos]
             TelegramPusher.saveSelectedApp(this, pkg, name)
-            selectedAppLabel.text = "Selected Coaching App: $name ($pkg)"
+            selectedAppLabel.text = "Target App: $name ($pkg)"
             Toast.makeText(this, "Selected: $name", Toast.LENGTH_SHORT).show()
             dlg.dismiss()
         }
@@ -248,7 +264,7 @@ class MainActivity : Activity() {
             return
         }
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Overlay permission Allow karein, phir wapas tap karein!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Overlay permission Allow karein, phir dubara tap karein!", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
@@ -265,63 +281,25 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_VPN && resultCode == RESULT_OK) {
             activatePipelineAndLaunchTarget()
-        } else if (requestCode == REQ_VPN) {
-            Toast.makeText(this, "Built-in VPN permission zaroori hai!", Toast.LENGTH_SHORT).show()
+        } else if (requestCode == REQ_REC && resultCode == RESULT_OK && data != null) {
+            startForegroundService(Intent(this, GhostRecorderService::class.java).apply {
+                action = GhostRecorderService.ACTION_START
+                putExtra(GhostRecorderService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(GhostRecorderService.EXTRA_RESULT_DATA, data)
+            })
         }
     }
 
     private fun activatePipelineAndLaunchTarget() {
-        // 1. Floating Bubble + Local HTTPS MITM Proxy (:8899)
         startForegroundService(Intent(this, FloatingBubbleService::class.java))
-
-        // 2. Built-in Per-App Proxy VPN targeting ONLY selected coaching app
         startService(Intent(this, SniperVpnService::class.java).apply {
             action = SniperVpnService.ACTION_START
             putExtra(SniperVpnService.EXTRA_TARGET_PKG, CapturedStore.selectedPkg)
         })
-
-        // 3. Auto-launch the selected coaching app!
         val launchIntent = packageManager.getLaunchIntentForPackage(CapturedStore.selectedPkg)
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(launchIntent)
-        } else {
-            Toast.makeText(this, "Sniper ON! Ab apna coaching app kholein.", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun exportSelectedAppApk() {
-        val pkg = CapturedStore.selectedPkg
-        if (pkg.isBlank()) {
-            Toast.makeText(this, "Pehle Coaching App select karein!", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            val ai = packageManager.getApplicationInfo(pkg, 0)
-            val src = File(ai.sourceDir)
-            val hasSplits = !ai.splitSourceDirs.isNullOrEmpty()
-            val outName = "${pkg}_base.apk"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, outName)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("Downloads mein save nahi hua")
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    FileInputStream(src).use { it.copyTo(out) }
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val dest = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), outName)
-                src.copyTo(dest, overwrite = true)
-            }
-            val splitMsg = if (hasSplits) " (Split APK app hai — full merge ke liye AntiSplit-M use karein)" else ""
-            Toast.makeText(this, "Exported: Downloads/$outName$splitMsg", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Export error: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 }

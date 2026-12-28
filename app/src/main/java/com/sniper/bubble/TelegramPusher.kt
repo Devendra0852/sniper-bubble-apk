@@ -21,7 +21,7 @@ data class CapturedItem(
     val folder: String,
     val title: String,
     val url: String,
-    val kind: String, // "video", "pdf", "api"
+    val kind: String,
     val headers: Map<String, String> = emptyMap(),
     val itemId: String = "",
     val ts: Long = System.currentTimeMillis()
@@ -44,8 +44,9 @@ data class SignerBlueprint(
 object CapturedStore {
     val items = CopyOnWriteArrayList<CapturedItem>()
     val lockedCandidates = CopyOnWriteArrayList<LockedCandidate>()
-    val aesKeys = ConcurrentHashMap<String, String>() // keyUrl -> Base64(16 bytes)
+    val aesKeys = ConcurrentHashMap<String, String>()
     val latestHeaders = ConcurrentHashMap<String, String>()
+    val pinnedBypassHosts = ConcurrentHashMap<String, Long>()
     private val seenUrls = LinkedHashSet<String>()
     private val seenThumbs = LinkedHashSet<String>()
 
@@ -60,8 +61,28 @@ object CapturedStore {
     @Volatile var proxyActive: Boolean = false
     @Volatile var recorderActive: Boolean = false
     @Volatile var locksPatchedCount: Int = 0
+    @Volatile var lastPinnedHost: String = ""
 
     var onUpdate: (() -> Unit)? = null
+
+    fun markPinnedHost(host: String) {
+        val h = host.lowercase().trim()
+        if (h.isBlank()) return
+        pinnedBypassHosts[h] = System.currentTimeMillis()
+        lastPinnedHost = h
+        onUpdate?.invoke()
+    }
+
+    fun isPinnedBypassed(host: String): Boolean {
+        val h = host.lowercase().trim()
+        return pinnedBypassHosts.containsKey(h)
+    }
+
+    fun clearPinnedHosts() {
+        pinnedBypassHosts.clear()
+        lastPinnedHost = ""
+        onUpdate?.invoke()
+    }
 
     @Synchronized
     fun addItem(
@@ -195,6 +216,7 @@ object TelegramPusher {
     fun saveSelectedApp(ctx: Context, pkg: String, name: String) {
         CapturedStore.selectedPkg = pkg
         CapturedStore.selectedAppName = name
+        CapturedStore.clearPinnedHosts()
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putString("target_pkg", pkg)
             .putString("target_app_name", name)
@@ -264,7 +286,7 @@ object TelegramPusher {
 
         return JSONObject()
             .put("type", "SNIPER_JOB")
-            .put("version", "4.0")
+            .put("version", "5.0")
             .put("source_app", CapturedStore.selectedAppName.ifBlank { "AndroidApp" })
             .put("created_at", System.currentTimeMillis())
             .put("target_channel", targetId)
@@ -283,7 +305,7 @@ object TelegramPusher {
         if (botToken.isBlank() || controlId.isBlank()) {
             return false to "Pehle BOT_TOKEN aur CONTROL_CHANNEL_ID save karein!"
         }
-        val fileName = "sniper_v4_${System.currentTimeMillis() / 1000}.json"
+        val fileName = "sniper_v5_${System.currentTimeMillis() / 1000}.json"
         val jsonBytes = jobJson.toString(2).toByteArray(Charsets.UTF_8)
         val vCount = jobJson.optJSONArray("videos")?.length() ?: 0
         val pCount = jobJson.optJSONArray("pdfs")?.length() ?: 0
@@ -321,11 +343,6 @@ object TelegramPusher {
         }
     }
 
-    /**
-     * CLOUD APK FACTORY (#UNPIN_PART):
-     * Single APK ya Split APKs (.apks zip) ko 38 MB chunks mein tod kar Control Channel par bhejta hai.
-     * Colab ghost_brain.py SSL Pinning + FLAG_SECURE hata kar patched APK wapas Telegram par bhej dega.
-     */
     fun pushApkForCloudUnpin(ctx: Context, pkg: String, onProgress: (String) -> Unit): Pair<Boolean, String> {
         val (botToken, controlId, _) = getConfig(ctx)
         if (botToken.isBlank() || controlId.isBlank()) {
@@ -360,7 +377,7 @@ object TelegramPusher {
             outFileName = "${pkg}.apk"
         }
 
-        val chunkSize = 38 * 1024 * 1024 // 38 MB (safe under 50 MB Bot API limit)
+        val chunkSize = 20 * 1024 * 1024 // Low-RAM safe 20 MB chunk
         val totalSize = tempFile.length()
         val totalChunks = ((totalSize + chunkSize - 1) / chunkSize).toInt().coerceAtLeast(1)
         val jobId = "apk_${System.currentTimeMillis() / 1000}"
@@ -385,7 +402,7 @@ object TelegramPusher {
                     if (!ok) return false to "Part $part upload fail: $err"
                 }
             }
-            true to "Sent to Cloud Factory! 1-2 min mein Patched APK aapke Control Channel par aa jayegi."
+            true to "Sent to Cloud Factory v5! 1-2 min mein SSL+VPN+Proxy+Blackscreen Patched APK Telegram par aa jayegi."
         } catch (e: Exception) {
             false to "Cloud Unpin error: ${e.message}"
         } finally {
@@ -401,7 +418,7 @@ object TelegramPusher {
 
         val sizeMb = mp4File.length() / (1024 * 1024)
         if (sizeMb > 48) {
-            return true to "Saved locally (${sizeMb} MB): ${mp4File.absolutePath} (Bot API >48 MB limit)"
+            return true to "Saved locally (${sizeMb} MB): ${mp4File.absolutePath}"
         }
         val bytes = mp4File.readBytes()
         return sendBytesDocument(botToken, destChat, mp4File.name, bytes, "video/mp4", "Ghost Recording: $title")
